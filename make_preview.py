@@ -15,7 +15,7 @@ mock_js = """<script>
 (function(){
   let simState = 'IDLE';
   let simWave = 1, simScore = 0, simBest = 0;
-  let simSnake = [], simHead = 40;
+  let simSnake = [], simHead = 40, simShots = [];
   let flashRgb = null, flashUntil = 0, testUntil = 0;
   let simCfg = {
     numColors: 3, btnActiveLow: 1, ledPin: 4, ledCount: 60, colorOrder: 0,
@@ -38,8 +38,46 @@ mock_js = """<script>
     simSnake = [];
     for(let i=0;i<len;i++) simSnake.push(Math.floor(Math.random()*simCfg.numColors));
     simHead = 38;
+    simShots = [];
     simState = 'PLAYING';
   }
+
+  function resolveSimShot(c){
+    if(simState !== 'PLAYING' || simSnake.length === 0) return;
+    if(simSnake[0] === c){
+      simSnake.shift();
+      simHead = Math.min(45, simHead + 1);
+      simScore += 10;
+      if(simScore > simBest) simBest = simScore;
+      if(simSnake.length === 0){
+        simShots = [];
+        if(simCfg.endlessMode) spawnSimWave(1);
+        else spawnSimWave(simWave + 1);
+      }
+    } else if(simCfg.missPenalty >= 1){
+      simSnake.unshift(c);
+      simHead -= (simCfg.missPenalty === 2) ? 2 : 1;
+      if(simHead <= 1){
+        simShots = [];
+        simState = 'GAME OVER';
+        setTimeout(()=>{ if(simState==='GAME OVER') simState='IDLE'; }, 2200);
+      }
+    }
+  }
+
+  setInterval(()=>{
+    if(simState === 'PLAYING'){
+      for(let s=0; s<simShots.length; ){
+        simShots[s].pos++;
+        if(simShots[s].pos >= simHead - 1){
+          const col = simShots[s].c;
+          simShots.splice(s, 1);
+          resolveSimShot(col);
+          if(simState !== 'PLAYING') break;
+        } else s++;
+      }
+    }
+  }, 30);
 
   setInterval(()=>{
     if(simState === 'PLAYING'){
@@ -78,6 +116,10 @@ mock_js = """<script>
           const cHex = simCfg.colors[simSnake[i]%simCfg.numColors].hex;
           arr[p] = (i===0 && Math.floor(now/120)%4===0) ? '#252d44' : cHex;
         }
+      }
+      for(let s=0;s<simShots.length;s++){
+        const p = simShots[s].pos;
+        if(p>=0 && p<N) arr[p] = simCfg.colors[simShots[s].c%simCfg.numColors].hex;
       }
     } else if(simState === 'GAME OVER'){
       for(let i=0;i<N;i++) arr[i] = (Math.floor(now/120)%2) ? '#ff0022' : '#3a0008';
@@ -119,18 +161,7 @@ mock_js = """<script>
         simBtns[c] = 1; setTimeout(()=>{ simBtns[c]=0; }, 160);
         if(simState !== 'PLAYING') { simScore = 0; spawnSimWave(1); }
         else if(simSnake.length > 0){
-          if(simSnake[0] === c){
-            simSnake.shift();
-            simHead = Math.min(45, simHead + 1);
-            simScore += 10;
-            if(simScore > simBest) simBest = simScore;
-            if(simSnake.length === 0){
-              if(simCfg.endlessMode) spawnSimWave(1);
-              else spawnSimWave(simWave + 1);
-            }
-          } else if(simCfg.missPenalty === 1) {
-            simHead -= 2;
-          }
+          simShots.push({pos: 0, c: c});
         }
       } else if(q.startsWith('flash&hex=')){
         flashRgb = '#' + q.split('hex=')[1];

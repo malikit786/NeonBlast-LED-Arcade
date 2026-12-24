@@ -24,17 +24,25 @@
  */
 
 #define DEVICE_NAME "LEDSnake"
+#define ENABLE_BLE  1   // Set 0 to disable BLE if using tiny 1.2MB APP partition; use "Minimal SPIFFS (1.9MB APP)" for WiFi+BLE!
 
 #include <SmartWiFiManager.h>
 #include <Preferences.h>
 #include <Update.h>
 #include <Adafruit_NeoPixel.h>
+#if ENABLE_BLE
+  #include <BLEDevice.h>
+  #include <BLEServer.h>
+  #include <BLEUtils.h>
+  #include <BLE2902.h>
+#endif
 #include "WebPortal.h"
 
 // --------------------- Limits & Constants ---------------------
 constexpr int MAX_COLORS     = 5;
 constexpr int MAX_STRIP_LEDS = 300;
 constexpr int MAX_SNAKE_LEN  = 120;
+constexpr int MAX_SHOTS      = 16;
 constexpr uint32_t DEBOUNCE_MS = 28;
 constexpr uint32_t HOLD_AP_MS  = 5000;
 
@@ -81,6 +89,12 @@ struct SnakeSeg {
   SegPower power;
 };
 
+struct Shot {
+  int      pos;
+  uint8_t  colorIdx;
+  uint32_t lastMoveMs;
+};
+
 // --------------------- Globals ---------------------
 Preferences prefs;
 WebServer   server(80);
@@ -107,6 +121,8 @@ uint16_t  combo       = 0;
 SnakeSeg  snake[MAX_SNAKE_LEN];
 int       snakeLen    = 0;
 int       headPos     = 0;   // Logical LED index of frontmost segment (moves down toward 1)
+Shot      shots[MAX_SHOTS];
+int       shotCount   = 0;
 uint32_t  lastStepMs  = 0;
 uint16_t  curStepMs   = 240;
 uint32_t  stateTs     = 0;
@@ -120,8 +136,48 @@ uint32_t  testUntil   = 0;
 uint32_t  customFlashRgb = 0;
 uint32_t  customFlashUntil = 0;
 
-// Logical RGB frame buffer (0xRRGGBB) so Web UI can preview the live strip!
+// Live event counter for Android App animations (HIT / MISS / BOMB / WAVE / OVER)
+uint32_t  lastEventSeq = 0;
+const char* lastEventType = "NONE";
+inline void emitGameEvent(const char* ev) {
+  lastEventType = ev;
+  lastEventSeq++;
+}
+
+// Logical RGB frame buffer (0xRRGGBB) so Web UI & Android App can preview the live strip!
 uint32_t  frameBuf[MAX_STRIP_LEDS];
+
+#if ENABLE_BLE
+// --------------------- Built-In BLE GATT Server (For Android App) ---------------------
+#define BLE_SVC_UUID "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+#define BLE_RX_UUID  "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+#define BLE_TX_UUID  "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+
+BLEServer*         pBleServer = nullptr;
+BLECharacteristic* pBleTxChar = nullptr;
+volatile bool      bleConnected = false;
+bool               bleOldConnected = false;
+String             blePendingCmd = "";
+portMUX_TYPE       bleMux = portMUX_INITIALIZER_UNLOCKED;
+uint32_t           lastBleNotifyMs = 0;
+
+class SnakeBleServerCallbacks : public BLEServerCallbacks {
+  void onConnect(BLEServer* s) override { bleConnected = true; }
+  void onDisconnect(BLEServer* s) override { bleConnected = false; }
+};
+
+class SnakeBleRxCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic* pChar) override {
+    String val = String(pChar->getValue().c_str());
+    val.trim();
+    if (val.length() > 0) {
+      portENTER_CRITICAL(&bleMux);
+      blePendingCmd = val;
+      portEXIT_CRITICAL(&bleMux);
+    }
+  }
+};
+#endif
 
 // --------------------- Non-Blocking Buzzer Melody Engine ---------------------
 struct ToneNote { uint16_t freq; uint16_t durMs; };
@@ -373,6 +429,7 @@ void spawnWave(uint16_t wNum) {
 
   // Start head 3 pixels in from the far spawn tip of the rope
   headPos = cfg.ledCount - 3;
+  shotCount = 0;
 
   // Speed ramps 10% faster each wave in Wave Mode
   float speedScale = cfg.endlessMode ? 1.0f : powf(0.91f, (float)(wNum - 1));
@@ -385,29 +442,23 @@ void startNewGame() {
   score = 0;
   combo = 0;
   waveNum = 1;
+  shotCount = 0;
   countdownStep = 3;
   stateTs = millis();
   gameState = STATE_COUNTDOWN;
   enqueueTone(523, 80);
+  Serial.println("[Game] Starting new game -> COUNTDOWN");
 }
 
-void handleColorButtonPress(uint8_t btnColorIdx) {
-  if (btnColorIdx >= cfg.numColors) return;
-
-  // Pressing any button in IDLE or GAMEOVER starts a fresh game!
-  if (gameState == STATE_IDLE || gameState == STATE_GAMEOVER || gameState == STATE_TEST_STRIP) {
-    startNewGame();
-    return;
-  }
-
+void resolveShotCollision(uint8_t shotColorIdx) {
   if (gameState != STATE_PLAYING || snakeLen <= 0) return;
 
   SnakeSeg front = snake[0];
-  bool matched = (front.power == PWR_WILD) || (front.colorIdx == btnColorIdx);
+  bool matched = (front.power == PWR_WILD) || (front.colorIdx == shotColorIdx);
 
   if (matched) {
     int cleared = 1;
-    // Remove front segment
+    // Remove front segment (1 pixel kam ho jata hai!)
     for (int i = 0; i < snakeLen - 1; i++) snake[i] = snake[i + 1];
     snakeLen--;
 
@@ -418,15 +469,19 @@ void handleColorButtonPress(uint8_t btnColorIdx) {
       cleared += extra;
       enqueueTone(880, 50);
       enqueueTone(440, 90);
+      emitGameEvent("BOMB");
     } else if (front.power == PWR_WILD) {
-      while (snakeLen > 0 && snake[0].colorIdx == btnColorIdx) {
+      while (snakeLen > 0 && snake[0].colorIdx == shotColorIdx) {
         for (int i = 0; i < snakeLen - 1; i++) snake[i] = snake[i + 1];
         snakeLen--;
         cleared++;
       }
+      emitGameEvent("HIT");
+    } else {
+      emitGameEvent("HIT");
     }
 
-    // Pop spark flash at old head position, then push leading edge back by `cleared` LEDs!
+    // Pop spark flash at collision point, then push snake back by `cleared` pixels
     flashPos = headPos;
     flashColor = 0xFFFFFF;
     flashUntil = millis() + 95;
@@ -440,7 +495,7 @@ void handleColorButtonPress(uint8_t btnColorIdx) {
       saveBestScore();
     }
 
-    playColorHitSound(btnColorIdx);
+    playColorHitSound(shotColorIdx);
 
     if (cfg.endlessMode) {
       while (snakeLen < max<int>(cfg.startLen, 16)) {
@@ -449,6 +504,7 @@ void handleColorButtonPress(uint8_t btnColorIdx) {
       }
       if (curStepMs > 60 && (combo % 6 == 0)) curStepMs -= 3;
     } else if (snakeLen <= 0) {
+      shotCount = 0;
       score += waveNum * 50UL;
       if (score > bestScore) {
         bestScore = score;
@@ -457,31 +513,53 @@ void handleColorButtonPress(uint8_t btnColorIdx) {
       gameState = STATE_WAVECLEAR;
       stateTs = millis();
       playWaveClearSound();
+      emitGameEvent("WAVE");
     }
   } else {
-    // WRONG BUTTON PRESSED!
+    // MISMATCH! Shot sticks to the front of the snake (+1 extra pixel of shot's color!)
     combo = 0;
-    flashPos = headPos;
+    flashPos = max(0, headPos - 1);
     flashColor = 0xFF0022;
     flashUntil = millis() + 140;
     playMissSound();
+    emitGameEvent("MISS");
 
-    if (cfg.missPenalty == 1) {
-      // Snake surges +2 LEDs closer to Console/Home
-      headPos -= 2;
-    } else if (cfg.missPenalty == 2 && snakeLen < MAX_SNAKE_LEN - 1) {
-      // Prepend +1 penalty LED to front
+    if (cfg.missPenalty >= 1 && snakeLen < MAX_SNAKE_LEN - 1) {
       for (int i = snakeLen; i > 0; i--) snake[i] = snake[i - 1];
-      snake[0] = {pickNextColor(-1), PWR_NONE};
+      snake[0] = {shotColorIdx, PWR_NONE};
       snakeLen++;
-      headPos -= 1;
+      headPos -= (cfg.missPenalty == 2) ? 2 : 1;
     }
 
     if (headPos <= 1) {
+      shotCount = 0;
       gameState = STATE_GAMEOVER;
       stateTs = millis();
       playGameOverSound();
+      emitGameEvent("OVER");
     }
+  }
+}
+
+void handleColorButtonPress(uint8_t btnColorIdx) {
+  if (btnColorIdx >= cfg.numColors) return;
+
+  // Pressing any button in IDLE, GAMEOVER, or TEST starts a fresh game!
+  if (gameState == STATE_IDLE || gameState == STATE_GAMEOVER || gameState == STATE_TEST_STRIP) {
+    startNewGame();
+    return;
+  }
+
+  if (gameState != STATE_PLAYING || snakeLen <= 0) return;
+
+  // Launch a glowing colored LED shot from ESP Start Point (pixel 0) moving forward 1-by-1!
+  enqueueTone(420 + btnColorIdx * 70, 22);
+  if (headPos <= 2) {
+    resolveShotCollision(btnColorIdx);
+    return;
+  }
+  if (shotCount < MAX_SHOTS) {
+    shots[shotCount++] = {0, btnColorIdx, millis()};
   }
 }
 
@@ -539,13 +617,34 @@ void updateGameTick() {
   }
 
   if (gameState == STATE_PLAYING) {
+    // 1. Advance all travelling LED shots pixel-by-pixel from Start Point (0) toward Snake
+    uint16_t shotStepMs = max<uint16_t>(8, min<uint16_t>(25, 1100 / max<uint16_t>(10, cfg.ledCount)));
+    for (int s = 0; s < shotCount; ) {
+      if (now - shots[s].lastMoveMs >= shotStepMs) {
+        shots[s].lastMoveMs = now;
+        shots[s].pos++;
+      }
+      if (shots[s].pos >= headPos - 1) {
+        uint8_t c = shots[s].colorIdx;
+        for (int k = s; k < shotCount - 1; k++) shots[k] = shots[k + 1];
+        shotCount--;
+        resolveShotCollision(c);
+        if (gameState != STATE_PLAYING) return;
+      } else {
+        s++;
+      }
+    }
+
+    // 2. Advance Snake 1 pixel closer to Start Point (0)
     if (now - lastStepMs >= curStepMs) {
       lastStepMs = now;
-      headPos--;  // Snake moves 1 pixel closer to Console / Igloo Home (index 0..1)
+      headPos--;
       if (headPos <= 1) {
+        shotCount = 0;
         gameState = STATE_GAMEOVER;
         stateTs = now;
         playGameOverSound();
+        emitGameEvent("OVER");
       }
     }
     return;
@@ -631,7 +730,19 @@ void renderStripFrame() {
       frameBuf[pos] = segRgb;
     }
 
-    // 3. Hit / Miss pop flash
+    // 3. Active travelling LED Shots moving pixel-by-pixel from Start Point (0) toward Snake
+    for (int s = 0; s < shotCount; s++) {
+      int p = shots[s].pos;
+      uint32_t sCol = cfg.colors[shots[s].colorIdx % cfg.numColors].rgb;
+      if (p >= 0 && p < N) {
+        frameBuf[p] = sCol;
+        if (p - 1 >= 0 && p - 1 < headPos && frameBuf[p - 1] == 0) {
+          frameBuf[p - 1] = scaleRgb(sCol, 55);
+        }
+      }
+    }
+
+    // 4. Hit / Miss pop flash
     if (now < flashUntil && flashPos >= 0 && flashPos < N) {
       frameBuf[flashPos] = flashColor;
       if (flashPos - 1 >= 0) frameBuf[flashPos - 1] = scaleRgb(flashColor, 150);
@@ -812,6 +923,8 @@ void handleGetStatus() {
   j += "\"score\":" + String(score) + ",";
   j += "\"best\":" + String(bestScore) + ",";
   j += "\"left\":" + String(snakeLen) + ",";
+  j += "\"ev\":\"" + String(lastEventType) + "\",";
+  j += "\"es\":" + String(lastEventSeq) + ",";
   j += "\"ip\":\"" + ipStr + "\",";
   j += "\"ssid\":\"" + SmartWiFi.getSSID() + "\",";
   j += "\"rssi\":" + String(SmartWiFi.getRSSI()) + ",";
@@ -841,9 +954,11 @@ void handleGetStatus() {
 
 void handleCmd() {
   String act = server.arg("a");
+  Serial.printf("[WebCmd] a=%s c=%s state=%d\n", act.c_str(), server.arg("c").c_str(), (int)gameState);
   if (act == "start") {
     startNewGame();
   } else if (act == "test") {
+    shotCount = 0;
     gameState = STATE_TEST_STRIP;
     testUntil = millis() + 4500;
   } else if (act == "press") {
@@ -884,7 +999,7 @@ void setupAppRoutes() {
   server.on("/api/config", HTTP_GET, handleGetConfig);
   server.on("/api/config", HTTP_POST, handlePostConfig);
   server.on("/api/status", HTTP_GET, handleGetStatus);
-  server.on("/api/cmd",    HTTP_POST, handleCmd);
+  server.on("/api/cmd",    HTTP_ANY, handleCmd);
 
   // Browser OTA Firmware Upgrade
   server.on("/api/ota", HTTP_POST, []() {
@@ -989,6 +1104,158 @@ void updateWiFiService() {
   }
 }
 
+#if ENABLE_BLE
+void setupBLE() {
+  BLEDevice::init("LEDSnake-BLE");
+  BLEDevice::setMTU(256);
+  pBleServer = BLEDevice::createServer();
+  pBleServer->setCallbacks(new SnakeBleServerCallbacks());
+
+  BLEService* pSvc = pBleServer->createService(BLE_SVC_UUID);
+  pBleTxChar = pSvc->createCharacteristic(BLE_TX_UUID, BLECharacteristic::PROPERTY_NOTIFY);
+  pBleTxChar->addDescriptor(new BLE2902());
+
+  BLECharacteristic* pRxChar = pSvc->createCharacteristic(
+    BLE_RX_UUID,
+    BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR
+  );
+  pRxChar->setCallbacks(new SnakeBleRxCallbacks());
+
+  pSvc->start();
+  BLEAdvertising* pAdv = BLEDevice::getAdvertising();
+  pAdv->addServiceUUID(BLE_SVC_UUID);
+  pAdv->setScanResponse(true);
+  pAdv->setMinPreferred(0x06);
+  BLEDevice::startAdvertising();
+  Serial.println("[BLE] Advertising as LEDSnake-BLE");
+}
+
+void bleSendText(const String& payload) {
+  if (!bleConnected || !pBleTxChar) return;
+  pBleTxChar->setValue(payload.c_str());
+  pBleTxChar->notify();
+}
+
+void bleSendConfig() {
+  String j = "CFG:{\"n\":" + String(cfg.numColors) +
+             ",\"lc\":" + String(cfg.ledCount) +
+             ",\"br\":" + String(cfg.brightness) +
+             ",\"rv\":" + String(cfg.reverseStrip) +
+             ",\"em\":" + String(cfg.endlessMode) +
+             ",\"sl\":" + String(cfg.startLen) +
+             ",\"sm\":" + String(cfg.stepMs) +
+             ",\"mp\":" + String(cfg.missPenalty) +
+             ",\"pu\":" + String(cfg.powerUps) +
+             ",\"c\":[";
+  for (int i = 0; i < MAX_COLORS; i++) {
+    if (i > 0) j += ",";
+    j += "{\"n\":\"" + String(cfg.colors[i].name) + "\",\"h\":\"" + hexColorString(cfg.colors[i].rgb) + "\"}";
+  }
+  j += "]}";
+  bleSendText(j);
+}
+
+void updateBLEService() {
+  if (bleConnected && !bleOldConnected) {
+    bleOldConnected = true;
+    Serial.println("[BLE] Android App connected!");
+    bleSendConfig();
+  }
+  if (!bleConnected && bleOldConnected) {
+    bleOldConnected = false;
+    Serial.println("[BLE] Disconnected — restarting advertising");
+    BLEDevice::startAdvertising();
+  }
+
+  String cmd = "";
+  portENTER_CRITICAL(&bleMux);
+  if (blePendingCmd.length() > 0) {
+    cmd = blePendingCmd;
+    blePendingCmd = "";
+  }
+  portEXIT_CRITICAL(&bleMux);
+
+  if (cmd.length() > 0) {
+    Serial.printf("[BLE] Cmd: %s\n", cmd.c_str());
+    if (cmd.startsWith("P:")) {
+      int c = cmd.substring(2).toInt();
+      handleColorButtonPress((uint8_t)constrain(c, 0, cfg.numColors - 1));
+    } else if (cmd == "START") {
+      startNewGame();
+    } else if (cmd == "TEST") {
+      shotCount = 0;
+      gameState = STATE_TEST_STRIP;
+      testUntil = millis() + 4500;
+    } else if (cmd.startsWith("FLASH:")) {
+      customFlashRgb = parseHexColor(cmd.substring(6));
+      customFlashUntil = millis() + 800;
+    } else if (cmd == "CFG") {
+      bleSendConfig();
+    } else if (cmd.startsWith("SET:")) {
+      String body = cmd.substring(4);
+      cfg.numColors    = constrain(extractJsonInt(body, "n", cfg.numColors), 3, 5);
+      cfg.ledCount     = constrain(extractJsonInt(body, "lc", cfg.ledCount), 10, MAX_STRIP_LEDS);
+      cfg.brightness   = constrain(extractJsonInt(body, "br", cfg.brightness), 15, 255);
+      cfg.reverseStrip = extractJsonInt(body, "rv", cfg.reverseStrip) ? 1 : 0;
+      cfg.endlessMode  = extractJsonInt(body, "em", cfg.endlessMode) ? 1 : 0;
+      cfg.startLen     = constrain(extractJsonInt(body, "sl", cfg.startLen), 4, 60);
+      cfg.stepMs       = constrain(extractJsonInt(body, "sm", cfg.stepMs), 50, 900);
+      cfg.missPenalty  = constrain(extractJsonInt(body, "mp", cfg.missPenalty), 0, 2);
+      cfg.powerUps     = extractJsonInt(body, "pu", cfg.powerUps) ? 1 : 0;
+      int cArr = body.indexOf("\"c\":[");
+      if (cArr >= 0) {
+        int pos = cArr;
+        for (int i = 0; i < MAX_COLORS; i++) {
+          int s = body.indexOf('{', pos), e = body.indexOf('}', s);
+          if (s < 0 || e < 0) break;
+          String sub = body.substring(s, e + 1);
+          String nm = extractJsonStr(sub, "n", cfg.colors[i].name);
+          String hx = extractJsonStr(sub, "h", hexColorString(cfg.colors[i].rgb).c_str());
+          strncpy(cfg.colors[i].name, nm.c_str(), sizeof(cfg.colors[i].name) - 1);
+          cfg.colors[i].name[sizeof(cfg.colors[i].name) - 1] = '\0';
+          cfg.colors[i].rgb = parseHexColor(hx);
+          pos = e + 1;
+        }
+      }
+      saveConfigToNVS();
+      applyHardwareConfig();
+      for (int i = 0; i < snakeLen; i++) {
+        if (snake[i].colorIdx >= cfg.numColors) snake[i].colorIdx %= cfg.numColors;
+      }
+      enqueueTone(784, 60);
+      enqueueTone(1047, 80);
+      bleSendConfig();
+    }
+  }
+
+  uint32_t now = millis();
+  if (bleConnected && (now - lastBleNotifyMs >= 160)) {
+    lastBleNotifyMs = now;
+    static const char* stNames[] = {"IDLE", "READY", "PLAYING", "CLEAR", "OVER", "TEST"};
+    String st = "ST:{\"s\":\"" + String(stNames[gameState]) +
+                "\",\"w\":" + String(waveNum) +
+                ",\"sc\":" + String(score) +
+                ",\"bs\":" + String(bestScore) +
+                ",\"lf\":" + String(snakeLen) +
+                ",\"em\":" + String(cfg.endlessMode) +
+                ",\"ev\":\"" + String(lastEventType) +
+                "\",\"es\":" + String(lastEventSeq) +
+                ",\"st\":\"";
+    int disp = min<int>(cfg.ledCount, 24);
+    for (int i = 0; i < disp; i++) {
+      int srcIdx = (i * cfg.ledCount) / disp;
+      int physIdx = cfg.reverseStrip ? (cfg.ledCount - 1 - srcIdx) : srcIdx;
+      uint32_t c = frameBuf[physIdx];
+      char hx[7];
+      snprintf(hx, sizeof(hx), "%06X", (unsigned)(c & 0xFFFFFF));
+      st += hx;
+    }
+    st += "\"}";
+    bleSendText(st);
+  }
+}
+#endif
+
 // --------------------- Arduino Entry Points ---------------------
 void setup() {
   Serial.begin(115200);
@@ -997,11 +1264,15 @@ void setup() {
   loadConfigFromNVS();
   applyHardwareConfig();
   setupWiFiAndPortal();
+#if ENABLE_BLE
+  setupBLE();
+#endif
 
   Serial.println("==============================================");
   Serial.println(" LED Snake Rope — ESP32-C3 Controller Ready!");
   Serial.println(" WiFi Manager : SmartIoT-WiFiManager");
   Serial.println(" mDNS URL     : http://ledsnake.local");
+  Serial.println(" BLE Name     : LEDSnake-BLE");
   Serial.println("==============================================");
 }
 
@@ -1012,6 +1283,9 @@ void loop() {
   updateGameTick();
   updateBuzzer();
   updateWiFiService();
+#if ENABLE_BLE
+  updateBLEService();
+#endif
 
   // Smooth ~100 FPS physical WS2812B LED strip refresh
   uint32_t now = millis();

@@ -215,8 +215,8 @@ input[type=range]{width:100%;accent-color:var(--pri)}
         <label>Wrong Button Penalty</label>
         <select id="missPenalty">
           <option value="0">None (Kid Friendly)</option>
-          <option value="1">Snake Jumps +2 LEDs</option>
-          <option value="2">Snake Grows +1 LED</option>
+          <option value="1">Shot Sticks (+1 Extra Pixel — Original)</option>
+          <option value="2">Hard (+1 Pixel &amp; Snake Surges)</option>
         </select>
       </div>
     </div>
@@ -589,7 +589,10 @@ async function fullFactoryReset(){
 }
 
 async function apiCmd(c){
-  try{ await fetch('/api/cmd?a='+c, {method:'POST'}); }catch(e){}
+  try{
+    const r = await fetch('/api/cmd?a='+c, {method:'POST'});
+    if(!r.ok) toast('Command error: '+r.status, false);
+  }catch(e){ toast('Connection error', false); }
 }
 
 function testColor(idx){

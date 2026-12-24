@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.LEDSnakeRope" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#1FA3EC</item>
+        <item name="colorSecondary">#16C667</item>
+        <item name="android:windowBackground">#0B0E17</item>
+        <item name="android:statusBarColor">#0B0E17</item>
+        <item name="android:navigationBarColor">#0B0E17</item>
+    </style>
+</resources>

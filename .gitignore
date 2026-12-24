@@ -1,9 +1,16 @@
 .pio/
 .vscode/
+.idea/
 build/
+android-app/.gradle/
+android-app/.idea/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
 *.bin
 *.elf
 *.map
+*.apk
 __pycache__/
 *.pyc
 .DS_Store
