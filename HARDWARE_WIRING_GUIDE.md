@@ -1,6 +1,6 @@
-# LED Snake Rope — Hardware & Web Setup Guide (ESP32-C3 & ESP8266 D1 Mini)
+# ⚡ NeonBlast — DIY 1D LED Strip Arcade Hardware & Setup Guide (ESP32-C3 & ESP8266 D1 Mini)
 
-Build the **real physical toy** from the viral Reel using an **ESP32-C3 (SuperMini / DevKitM-1)** or **ESP8266 Wemos D1 Mini**, an **Addressable RGB LED Strip / Silicone Neon Rope (WS2812B / SK6812)**, and **3, 4, or 5 Glowing Arcade Push Buttons**!
+Build the **real physical neon arcade toy** using an **ESP32-C3 (SuperMini / DevKitM-1)** or **ESP8266 Wemos D1 Mini**, an **Addressable RGB LED Strip / Silicone Neon Rope (WS2812B / SK6812)**, and **3, 4, or 5 Glowing Arcade Push Buttons**!
 
 ---
 
@@ -73,8 +73,8 @@ Build the **real physical toy** from the viral Reel using an **ESP32-C3 (SuperMi
 
 ### Option A: Fast Pre-Built `.bin` (No Coding Needed!)
 Download from [`releases/`](./releases):
-* **ESP32-C3:** Flash `ESP32-C3_LEDSnakeRope_v1.1.0_FULL_0x0.bin` at address `0x0`.
-* **ESP8266 D1 Mini:** Flash `ESP8266-D1Mini_LEDSnakeRope_v1.1.0.bin` at address `0x0`.
+* **ESP32-C3:** Flash `NeonBlast_ESP32-C3_v1.2.0_FULL_0x0.bin` at address `0x0`.
+* **ESP8266 D1 Mini:** Flash `NeonBlast_ESP8266-D1Mini_v1.2.0.bin` at address `0x0`.
 
 ### Option B: Arduino IDE 2.x
 1. Install **ESP32** (`"esp32"` by Espressif — supports Core 2.x, 3.x & 4.x) and/or **ESP8266** (`"esp8266"` by ESP8266 Community) in Boards Manager.
@@ -95,8 +95,8 @@ Open this repository in VS Code / PlatformIO and select either **`esp32-c3-super
 
 ## 4. Using SmartIoT-WiFiManager & Embedded Web Portal
 
-1. **First-Time WiFi Setup (SmartIoT-WiFiManager):** Power on the ESP32-C3. On your phone or laptop, connect to the SmartIoT Hotspot **`LEDSnake-XXXXXX`** (no password). Captive portal opens automatically — select your **Primary WiFi** (plus optional **Backup WiFi2** & **Static IP**).
-2. **Open Game Config Portal:** Once connected, SmartIoT displays the assigned IP — open **`http://ledsnake.local`** (or the IP address) in Chrome/Safari.
+1. **First-Time WiFi Setup (SmartIoT-WiFiManager):** Power on the ESP board. On your phone or laptop, connect to the SmartIoT Hotspot **`NeonBlast-XXXXXX`** (no password). Captive portal opens automatically — select your **Primary WiFi** (plus optional **Backup WiFi2** & **Static IP**).
+2. **Open Game Config Portal:** Once connected, SmartIoT displays the assigned IP — open **`http://neonblast.local`** (or the IP address) in Chrome/Safari.
 3. **Tab 1 — `Live`:**
    * Watch a **real-time color mirror of the physical LED strip**!
    * Press your physical arcade buttons to verify each `GPIO` lights up live on screen (**Live GPIO Button Tester**).
@@ -109,4 +109,4 @@ Open this repository in VS Code / PlatformIO and select either **`esp32-c3-super
    * Pick **`👶 Toddler / Kid Mode`** (slower speed, zero wrong-button penalty — perfect for kids!) or **`🕹️ Normal Arcade`** / **`⚡ Pro Reflex Rush`** / **`Endless Stream`**.
 6. **Tab 4 — `WiFi/OTA`:**
    * View live **SmartIoT-WiFiManager** diagnostics (State, SSID, IP/mDNS, RSSI, Uptime, Reconnects, MAC), re-open the WiFi Setup Portal, download JSON Config Backups, Reset Game/GPIO or Full Factory Reset, or upload `.bin` **OTA Firmware Upgrades** wirelessly!
-   * *Recovery Shortcut:* Hold **Button 1 for 5 seconds** anytime to re-open the **SmartIoT-WiFiManager** WiFi Setup Portal (`LEDSnake-XXXXXX`)!
+   * *Recovery Shortcut:* Hold **Button 1 for 5 seconds** anytime to re-open the **SmartIoT-WiFiManager** WiFi Setup Portal (`NeonBlast-XXXXXX`)!

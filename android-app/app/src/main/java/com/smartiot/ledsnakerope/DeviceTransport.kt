@@ -102,7 +102,8 @@ class DeviceTransport(
             val listener = object : NsdManager.DiscoveryListener {
                 override fun onDiscoveryStarted(regType: String) {}
                 override fun onServiceFound(service: NsdServiceInfo) {
-                    if (service.serviceName.lowercase().contains("ledsnake")) {
+                    val sn = service.serviceName.lowercase()
+                    if (sn.contains("neonblast") || sn.contains("ledsnake")) {
                         mgr.resolveService(service, object : NsdManager.ResolveListener {
                             override fun onResolveFailed(s: NsdServiceInfo, err: Int) {}
                             override fun onServiceResolved(s: NsdServiceInfo) {
@@ -177,7 +178,7 @@ class DeviceTransport(
         }
         disconnectWifi()
         disconnectBle()
-        notifyConn("BLE", "Scanning LEDSnake-BLE...", false)
+        notifyConn("BLE", "Scanning NeonBlast-BLE...", false)
 
         val scanner = adapter.bluetoothLeScanner ?: run {
             onToast("BLE Scanner unavailable")
@@ -188,7 +189,8 @@ class DeviceTransport(
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val dev = result.device ?: return
                 val name = dev.name ?: result.scanRecord?.deviceName ?: ""
-                if (name.contains("LEDSnake", ignoreCase = true) ||
+                if (name.contains("NeonBlast", ignoreCase = true) ||
+                    name.contains("LEDSnake", ignoreCase = true) ||
                     result.scanRecord?.serviceUuids?.any { it.uuid == BLE_SVC_UUID } == true
                 ) {
                     stopBleScan(scanner)
@@ -218,8 +220,8 @@ class DeviceTransport(
         mainHandler.postDelayed({
             if (scanning && !bleConnected) {
                 stopBleScan(scanner)
-                notifyConn("Offline", "LEDSnake-BLE not found", false)
-                onToast("LEDSnake-BLE not found — check ESP32 power!")
+                notifyConn("Offline", "NeonBlast-BLE not found", false)
+                onToast("NeonBlast-BLE not found — check ESP32 power!")
             }
         }, 9000)
     }
@@ -283,7 +285,7 @@ class DeviceTransport(
             }
             bleConnected = true
             mainHandler.post {
-                notifyConn("BLE", "LEDSnake-BLE", true)
+                notifyConn("BLE", "NeonBlast-BLE", true)
                 mainHandler.postDelayed({ sendBleCommand("CFG") }, 250)
             }
         }

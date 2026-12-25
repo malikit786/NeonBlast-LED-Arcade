@@ -21,7 +21,7 @@ mock_js = """<script>
     numColors: 3, btnActiveLow: 1, ledPin: 4, ledCount: 60, colorOrder: 0,
     reverseStrip: 0, brightness: 150, buzzerPin: 5, endlessMode: 0,
     startLen: 12, stepMs: 240, missPenalty: 1, powerUps: 1,
-    wifiSsid: '', hostname: 'ledsnake',
+    wifiSsid: '', hostname: 'neonblast',
     colors: [
       {name:'Blue',   hex:'#0066ff', pin:0},
       {name:'Green',  hex:'#00e64d', pin:1},
@@ -147,7 +147,7 @@ mock_js = """<script>
         score: simScore, best: simBest, left: simSnake.length,
         ip: '192.168.1.42 (Preview)', ssid: 'Home-WiFi (SmartIoT)',
         rssi: -52, wifiState: 'CONNECTED', uptime: '00:14:28',
-        hostname: 'ledsnake', mac: 'A0:76:4E:12:34:56', reconnects: 0,
+        hostname: 'neonblast', mac: 'A0:76:4E:12:34:56', reconnects: 0,
         btns: simBtns.slice(0, simCfg.numColors),
         strip: buildSimStrip()
       })};

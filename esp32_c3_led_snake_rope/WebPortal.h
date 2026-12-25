@@ -14,7 +14,7 @@ const char PORTAL_HTML[] PROGMEM = R"rawliteral(
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>LED Snake Rope — Hardware Config</title>
+<title>NeonBlast — DIY 1D LED Strip Arcade</title>
 <style>
 :root{
   --bg:#11141c;--card:#1b202e;--line:#2d354b;--txt:#eef2ff;--mut:#94a3b8;
@@ -68,8 +68,8 @@ input[type=range]{width:100%;accent-color:var(--pri)}
 <body>
 
 <div class="hdr">
-  <h1>🐍 LED Snake Rope</h1>
-  <small id="devSub">ESP32-C3 Real-Time Controller • Live Web Setup</small>
+  <h1>⚡ NeonBlast</h1>
+  <small id="devSub">DIY 1D LED Strip Arcade • Live Web Setup</small>
 </div>
 
 <div id="toast" class="msg"></div>
@@ -84,13 +84,13 @@ input[type=range]{width:100%;accent-color:var(--pri)}
 <!-- ================= TAB 1: LIVE STATUS & GPIO TESTER ================= -->
 <div id="tab-live">
   <div class="card">
-    <h2>Live LED Rope <span id="stState" style="color:#75ffae;font-size:12px">IDLE</span></h2>
+    <h2>Live Neon Strip <span id="stState" style="color:#75ffae;font-size:12px">IDLE</span></h2>
     <div class="strip-box">
       <div id="ledPreview" class="leds"></div>
     </div>
     <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--mut)">
-      <span id="lblEnd0">🏠 Igloo / Buttons</span>
-      <span id="lblEndN">🐍 Snake Spawn</span>
+      <span id="lblEnd0">🏠 Base / Buttons</span>
+      <span id="lblEndN">⚡ Wave Spawn</span>
     </div>
 
     <div style="margin-top:10px">
@@ -111,7 +111,7 @@ input[type=range]{width:100%;accent-color:var(--pri)}
     <h2>Telemetry</h2>
     <div class="row"><span>Wave / Mode</span><strong id="stWave">1</strong></div>
     <div class="row"><span>Score / Best</span><strong id="stScore">0 / 0</strong></div>
-    <div class="row"><span>Snake Remaining</span><strong id="stLeft">0 LEDs</strong></div>
+    <div class="row"><span>Chain Remaining</span><strong id="stLeft">0 LEDs</strong></div>
     <div class="row"><span>Active Buttons &amp; Strip</span><strong id="stHw">3 Buttons • 60 LEDs</strong></div>
     <div class="row"><span>WiFi / IP</span><strong id="stIp">192.168.4.1</strong></div>
   </div>
@@ -122,7 +122,7 @@ input[type=range]{width:100%;accent-color:var(--pri)}
   <div class="card">
     <h2>Hardware Buttons &amp; Color Matching</h2>
     <div class="hint-box">
-      💡 Select how many physical buttons you have (<strong>3, 4, or 5</strong>), then choose the <strong>exact color</strong> and <strong>GPIO pin</strong> of each physical button. Only your chosen button colors will appear in the LED Snake Rope!
+      💡 Select how many physical buttons you have (<strong>3, 4, or 5</strong>), then choose the <strong>exact color</strong> and <strong>GPIO pin</strong> of each physical button. Only your chosen button colors will appear in the NeonBlast LED Strip!
     </div>
 
     <label>Number of Buttons</label>
@@ -493,7 +493,7 @@ function isLightHex(hex){
 
 function populateForm(){
   const is8266 = cfg.board === 'esp8266';
-  document.getElementById('devSub').textContent = (is8266 ? 'ESP8266 D1 Mini' : 'ESP32-C3') + ' Real-Time Controller • Live Web Setup';
+  document.getElementById('devSub').textContent = (is8266 ? 'ESP8266 D1 Mini' : 'ESP32-C3') + ' • NeonBlast 1D LED Arcade';
   const rb = document.getElementById('btnReboot');
   if(rb) rb.textContent = is8266 ? '🔄 Restart ESP8266' : '🔄 Restart ESP32';
   document.getElementById('numColors').value = cfg.numColors;
@@ -523,8 +523,8 @@ function rebuildLiveStripDOM(){
     d.className = 'led';
     box.appendChild(d);
   }
-  document.getElementById('lblEnd0').textContent = cfg.reverseStrip ? '🐍 Snake Spawn' : '🏠 Igloo / Buttons';
-  document.getElementById('lblEndN').textContent = cfg.reverseStrip ? '🏠 Igloo / Buttons' : '🐍 Snake Spawn';
+  document.getElementById('lblEnd0').textContent = cfg.reverseStrip ? '⚡ Wave Spawn' : '🏠 Base / Buttons';
+  document.getElementById('lblEndN').textContent = cfg.reverseStrip ? '🏠 Base / Buttons' : '⚡ Wave Spawn';
 
   const bBox = document.getElementById('liveBtns');
   bBox.innerHTML = '';
@@ -605,9 +605,9 @@ async function saveConfig(){
 }
 
 async function openWifiPortal(){
-  if(!confirm('Open SmartIoT WiFi Setup Portal? Device will restart into LEDSnake-XXXXXX hotspot so you can configure WiFi1/WiFi2 or Static IP.')) return;
+  if(!confirm('Open SmartIoT WiFi Setup Portal? Device will restart into NeonBlast-XXXXXX hotspot so you can configure WiFi1/WiFi2 or Static IP.')) return;
   try{ await fetch('/api/cmd?a=wifiportal', {method:'POST'}); }catch(e){}
-  toast('Rebooting into SmartIoT-WiFiManager Portal (LEDSnake-XXXXXX)...', true);
+  toast('Rebooting into SmartIoT-WiFiManager Portal (NeonBlast-XXXXXX)...', true);
 }
 
 async function fullFactoryReset(){
@@ -631,7 +631,7 @@ function exportCfg(){
   const blob = new Blob([JSON.stringify(cfg, null, 2)], {type:'application/json'});
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = (cfg.board === 'esp8266' ? 'esp8266_d1mini' : 'esp32c3') + '_led_snake_config.json';
+  a.download = 'neonblast_' + (cfg.board === 'esp8266' ? 'esp8266_d1mini' : 'esp32c3') + '_config.json';
   a.click();
 }
 

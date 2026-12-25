@@ -216,7 +216,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.55f)
         }
         brandBox.addView(TextView(this).apply {
-            text = "🐍 LED SNAKE ARCADE"
+            text = "⚡ NEONBLAST ARCADE"
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
@@ -592,7 +592,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
         })
-        val bleBtn = miniConsoleBtn("🔵 Scan & Connect LEDSnake-BLE", "#2563EB") {}
+        val bleBtn = miniConsoleBtn("🔵 Scan & Connect NeonBlast-BLE", "#2563EB") {}
         bleBtn.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
         ).apply { topMargin = dp(6); bottomMargin = dp(12) }
@@ -628,7 +628,7 @@ class MainActivity : AppCompatActivity() {
         box.addView(wifiRow)
 
         val dlg = AlertDialog.Builder(this)
-            .setTitle("Connect ESP32-C3")
+            .setTitle("Connect NeonBlast (ESP32 / ESP8266)")
             .setView(scroll)
             .setNegativeButton("Close", null)
             .create()
@@ -638,11 +638,11 @@ class MainActivity : AppCompatActivity() {
             requestBleAndConnect()
         }
         autoBtn.setOnClickListener {
-            toast("Searching for ledsnake on WiFi...")
+            toast("Searching for NeonBlast on WiFi...")
             transport.startWifiAutoDiscover { foundIp ->
                 ipEdit.setText(foundIp)
                 prefs.edit().putString("last_ip", foundIp).apply()
-                toast("Found ESP32 at $foundIp!")
+                toast("Found NeonBlast at $foundIp!")
                 dlg.dismiss()
                 transport.connectWifi(foundIp)
             }

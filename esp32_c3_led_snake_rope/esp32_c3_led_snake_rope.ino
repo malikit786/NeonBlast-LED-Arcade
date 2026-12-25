@@ -1,6 +1,6 @@
 /*
  * ============================================================================
- *  LED SNAKE ROPE — Real-Time Hardware Arcade Game for ESP32-C3 & ESP8266 D1 Mini
+ *  NEONBLAST — DIY 1D LED Strip Arcade Game for ESP32-C3 & ESP8266 D1 Mini
  *  With Dynamic GPIO, Color (3/4/5), & WS2812B Web Configuration
  * ============================================================================
  *
@@ -14,9 +14,9 @@
  *                        (WiFi, WebServer, DNSServer, mDNS, LittleFS, Preferences/Update are built-in!)
  *
  *  HOW TO CONFIGURE (SmartIoT-WiFiManager + WEB PORTAL):
- *    1. Power on ESP -> Connect phone/PC to SmartIoT Hotspot: "LEDSnake-XXXXXX"
+ *    1. Power on ESP -> Connect phone/PC to SmartIoT Hotspot: "NeonBlast-XXXXXX"
  *    2. Captive portal opens automatically -> Select Home WiFi (Primary + optional Backup / Static IP)
- *    3. Once connected, open http://ledsnake.local (or the IP shown on screen)
+ *    3. Once connected, open http://neonblast.local (or the IP shown on screen)
  *    4. Go to "Buttons/LED" tab:
  *         - Choose Number of Colors: 3, 4, or 5
  *         - Pick exact RGB color & GPIO pin for each button
@@ -26,7 +26,7 @@
  * ============================================================================
  */
 
-#define DEVICE_NAME "LEDSnake"
+#define DEVICE_NAME "NeonBlast"
 #if defined(ESP32)
   #define ENABLE_BLE  1   // Set 0 to disable BLE if using tiny 1.2MB APP partition; use "Minimal SPIFFS (1.9MB APP)" for WiFi+BLE!
 #else
@@ -1165,7 +1165,7 @@ void setupWiFiAndPortal() {
   setupAppRoutes();
 
   // Configure SmartIoT-WiFiManager (non-blocking dual-WiFi + Static IP + Captive Portal + mDNS)
-  SmartWiFi.setHostname("ledsnake");
+  SmartWiFi.setHostname("neonblast");
   SmartWiFi.enableMDNS(true);
 
   // Coordinate Port 80 cleanly between SmartIoT-WiFiManager Portal and Game WebServer
@@ -1244,7 +1244,7 @@ void updateWiFiService() {
 #if ENABLE_BLE
 void setupBLE() {
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 4
-  BTStatus st = BLE.begin("LEDSnake-BLE");
+  BTStatus st = BLE.begin("NeonBlast-BLE");
   if (!st) {
     Serial.printf("[BLE] Init failed: %s\n", st.toString());
     return;
@@ -1286,9 +1286,9 @@ void setupBLE() {
   adv.addServiceUUID(BLEUUID(BLE_SVC_UUID));
   adv.setScanResponse(true);
   adv.start();
-  Serial.println("[BLE] Advertising as LEDSnake-BLE");
+  Serial.println("[BLE] Advertising as NeonBlast-BLE");
 #else
-  BLEDevice::init("LEDSnake-BLE");
+  BLEDevice::init("NeonBlast-BLE");
   BLEDevice::setMTU(256);
   pBleServer = BLEDevice::createServer();
   pBleServer->setCallbacks(new SnakeBleServerCallbacks());
@@ -1309,7 +1309,7 @@ void setupBLE() {
   pAdv->setScanResponse(true);
   pAdv->setMinPreferred(0x06);
   BLEDevice::startAdvertising();
-  Serial.println("[BLE] Advertising as LEDSnake-BLE");
+  Serial.println("[BLE] Advertising as NeonBlast-BLE");
 #endif
 }
 
@@ -1468,14 +1468,14 @@ void setup() {
 
   Serial.println("==============================================");
 #if defined(ESP8266)
-  Serial.println(" LED Snake Rope — ESP8266 D1 Mini Ready!");
+  Serial.println(" NeonBlast — ESP8266 D1 Mini Arcade Ready!");
 #else
-  Serial.println(" LED Snake Rope — ESP32-C3 Controller Ready!");
+  Serial.println(" NeonBlast — ESP32-C3 Arcade Ready!");
 #endif
   Serial.println(" WiFi Manager : SmartIoT-WiFiManager");
-  Serial.println(" mDNS URL     : http://ledsnake.local");
+  Serial.println(" mDNS URL     : http://neonblast.local");
 #if ENABLE_BLE
-  Serial.println(" BLE Name     : LEDSnake-BLE");
+  Serial.println(" BLE Name     : NeonBlast-BLE");
 #endif
   Serial.println("==============================================");
 }
