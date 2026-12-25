@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>LED Snake Rope — ESP32-C3 Config</title>
+<title>LED Snake Rope — Hardware Config</title>
 <style>
 :root{
   --bg:#11141c;--card:#1b202e;--line:#2d354b;--txt:#eef2ff;--mut:#94a3b8;
@@ -198,7 +198,7 @@ input[type=range]{width:100%;accent-color:var(--pri)}
     <div class="grid2">
       <div>
         <label>Move Speed (ms / LED)</label>
-        <input type="number" id="stepMs" min="50" max="900" value="240">
+        <input type="number" id="stepMs" min="50" max="5000" value="240">
       </div>
       <div>
         <label>Wrong Button Penalty</label>
@@ -240,7 +240,7 @@ input[type=range]{width:100%;accent-color:var(--pri)}
     <h2>System Tools &amp; OTA</h2>
     <div class="grid2">
       <button class="btn sec" onclick="exportCfg()">⬇ Backup JSON</button>
-      <button class="btn sec" onclick="apiCmd('reboot')">🔄 Restart ESP32</button>
+      <button class="btn sec" id="btnReboot" onclick="apiCmd('reboot')">🔄 Restart Device</button>
     </div>
     <div class="grid2">
       <button class="btn sec" onclick="if(confirm('Reset GPIO & Game settings to defaults? (WiFi stays connected)'))apiCmd('factory')">↩ Reset Game/GPIO</button>
@@ -440,6 +440,27 @@ const C3_PINS = [
   {v:21, t:"GPIO 21 (TX)"}
 ];
 
+// Valid ESP8266 Wemos D1 Mini GPIOs (D8/GPIO15 has external pull-down -> output only)
+const D1_PINS = [
+  {v:5,  t:"D1 (GPIO 5)"},
+  {v:4,  t:"D2 (GPIO 4)"},
+  {v:14, t:"D5 (GPIO 14)"},
+  {v:12, t:"D6 (GPIO 12)"},
+  {v:13, t:"D7 (GPIO 13)"},
+  {v:2,  t:"D4 (GPIO 2 / LED)"},
+  {v:0,  t:"D3 (GPIO 0 / FLASH)"},
+  {v:15, t:"D8 (GPIO 15 / OUT Only)", outOnly:true}
+];
+
+function getBoardPins(){
+  return cfg.board === 'esp8266' ? D1_PINS : C3_PINS;
+}
+
+function pinShortLabel(v){
+  const found = getBoardPins().find(p => p.v === Number(v));
+  return found ? found.t.split(' /')[0] : ('GPIO ' + v);
+}
+
 // All common physical arcade push-button colors sold in hardware stores + Custom RGB
 const COLOR_PRESETS = [
   {name:"Blue",   hex:"#0066ff", label:"🔵 Blue"},
@@ -454,6 +475,7 @@ const COLOR_PRESETS = [
 ];
 
 let cfg = {
+  board: "esp32c3",
   numColors: 3,
   btnActiveLow: 1,
   ledPin: 4,
@@ -491,9 +513,10 @@ function toast(txt, ok=true){
   setTimeout(()=>{ el.className='msg'; }, 3800);
 }
 
-function pinOptionsHtml(selected, allowNone=false){
+function pinOptionsHtml(selected, allowNone=false, forButton=false){
   let h = allowNone ? `<option value="-1" ${selected==-1?'selected':''}>None (Disabled)</option>` : '';
-  C3_PINS.forEach(p=>{
+  getBoardPins().forEach(p=>{
+    if(forButton && p.outOnly) return;
     h += `<option value="${p.v}" ${Number(selected)===p.v?'selected':''}>${p.t}</option>`;
   });
   return h;
@@ -578,7 +601,7 @@ function renderColorRows(){
           ${presetOptionsHtml(c.hex)}
         </select>
         <input type="color" class="c-pick" id="chex_${i}" value="${c.hex}" oninput="onColorPickerInput(${i})" title="Fine-tune exact LED RGB shade">
-        <select id="cpin_${i}" title="ESP32-C3 GPIO pin connected to this button">${pinOptionsHtml(c.pin,false)}</select>
+        <select id="cpin_${i}" title="GPIO pin connected to this button">${pinOptionsHtml(c.pin,false,true)}</select>
       </div>
       <div class="slot-name-row">
         <input type="text" id="cname_${i}" value="${c.name}" maxlength="11" oninput="updateSlotPreview(${i})" placeholder="Custom label (e.g. Yellow / White)">
@@ -623,9 +646,13 @@ function isLightHex(hex){
 }
 
 function populateForm(){
+  const is8266 = cfg.board === 'esp8266';
+  document.getElementById('devSub').textContent = (is8266 ? 'ESP8266 D1 Mini' : 'ESP32-C3') + ' Real-Time Controller • Live Web Setup';
+  const rb = document.getElementById('btnReboot');
+  if(rb) rb.textContent = is8266 ? '🔄 Restart ESP8266' : '🔄 Restart ESP32';
   document.getElementById('numColors').value = cfg.numColors;
-  document.getElementById('ledPin').innerHTML = pinOptionsHtml(cfg.ledPin, false);
-  document.getElementById('buzzerPin').innerHTML = pinOptionsHtml(cfg.buzzerPin, true);
+  document.getElementById('ledPin').innerHTML = pinOptionsHtml(cfg.ledPin, false, false);
+  document.getElementById('buzzerPin').innerHTML = pinOptionsHtml(cfg.buzzerPin, true, false);
   document.getElementById('ledCount').value = cfg.ledCount;
   document.getElementById('colorOrder').value = cfg.colorOrder;
   document.getElementById('reverseStrip').value = cfg.reverseStrip ? '1' : '0';
@@ -664,7 +691,7 @@ function rebuildLiveStripDOM(){
     p.style.background = c.hex;
     p.style.color = light ? '#0b101d' : '#ffffff';
     p.style.textShadow = light ? 'none' : '0 1px 3px rgba(0,0,0,.8)';
-    p.innerHTML = `${c.name}<br><span style="font-size:10px;opacity:.85">GPIO ${c.pin}</span>`;
+    p.innerHTML = `${c.name}<br><span style="font-size:10px;opacity:.85">${pinShortLabel(c.pin)}</span>`;
     p.onclick = ()=>apiCmd('press&c='+i);
     bBox.appendChild(p);
   }
@@ -708,7 +735,7 @@ function collectAndValidate(){
     buzzerPin: buzP,
     endlessMode: Number(document.getElementById('endlessMode').value),
     startLen: Math.max(4, Math.min(60, Number(document.getElementById('startLen').value)||12)),
-    stepMs: Math.max(50, Math.min(900, Number(document.getElementById('stepMs').value)||240)),
+    stepMs: Math.max(50, Math.min(5000, Number(document.getElementById('stepMs').value)||240)),
     missPenalty: Number(document.getElementById('missPenalty').value),
     powerUps: Number(document.getElementById('powerUps').value),
     colors: newColors
@@ -758,7 +785,7 @@ function exportCfg(){
   const blob = new Blob([JSON.stringify(cfg, null, 2)], {type:'application/json'});
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'esp32c3_led_snake_config.json';
+  a.download = (cfg.board === 'esp8266' ? 'esp8266_d1mini' : 'esp32c3') + '_led_snake_config.json';
   a.click();
 }
 

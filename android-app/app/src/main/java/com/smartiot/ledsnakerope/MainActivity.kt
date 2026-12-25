@@ -737,10 +737,29 @@ class MainActivity : AppCompatActivity() {
             adapter = ArrayAdapter(
                 this@MainActivity,
                 android.R.layout.simple_spinner_dropdown_item,
-                listOf("Keep Current", "👶 Toddler / Kid (Slow, No Penalty)", "🕹️ Normal Arcade (Original)", "⚡ Pro Reflex Rush (Fast)")
+                listOf("Keep Current", "👶 Toddler / Kid (380ms, Slow)", "🕹️ Normal Arcade (240ms)", "⚡ Pro Reflex Rush (140ms)")
             )
         }
         box.addView(spDiff)
+
+        box.addView(lbl("Move Speed (50–5000 ms / LED — Higher = Slower)"))
+        val edStepMs = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(cfg.stepMs.toString())
+            setTextColor(Color.WHITE)
+        }
+        box.addView(edStepMs)
+
+        spDiff.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                when (pos) {
+                    1 -> edStepMs.setText("380")
+                    2 -> edStepMs.setText("240")
+                    3 -> edStepMs.setText("140")
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
 
         val cbReverse = CheckBox(this).apply {
             text = "Reverse Strip Direction (Last LED at Start)"
@@ -787,18 +806,19 @@ class MainActivity : AppCompatActivity() {
                 prefs.edit().putBoolean("vibration_enabled", vibrationEnabled).apply()
 
                 when (spDiff.selectedItemPosition) {
-                    1 -> { cfg.startLen = 8; cfg.stepMs = 380; cfg.missPenalty = 0; cfg.powerUps = 0 }
-                    2 -> { cfg.startLen = 12; cfg.stepMs = 240; cfg.missPenalty = 1; cfg.powerUps = 1 }
-                    3 -> { cfg.startLen = 18; cfg.stepMs = 140; cfg.missPenalty = 2; cfg.powerUps = 1 }
+                    1 -> { cfg.startLen = 8; cfg.missPenalty = 0; cfg.powerUps = 0 }
+                    2 -> { cfg.startLen = 12; cfg.missPenalty = 1; cfg.powerUps = 1 }
+                    3 -> { cfg.startLen = 18; cfg.missPenalty = 2; cfg.powerUps = 1 }
                 }
+                cfg.stepMs = (edStepMs.text.toString().toIntOrNull() ?: cfg.stepMs).coerceIn(50, 5000)
 
                 rebuildArcadeDeck()
                 if (transport.isConnected()) {
                     transport.saveConfig(cfg) { ok ->
-                        toast(if (ok) "Saved & Applied Live on ESP32!" else "Save failed")
+                        toast(if (ok) "Saved & Applied Live!" else "Save failed")
                     }
                 } else {
-                    toast("Updated locally — connect ESP32 to sync!")
+                    toast("Updated locally — connect device to sync!")
                 }
             }
             .show()

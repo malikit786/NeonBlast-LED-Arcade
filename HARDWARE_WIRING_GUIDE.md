@@ -1,6 +1,6 @@
-# ESP32-C3 Real-Time LED Snake Rope — Hardware & Web Setup Guide
+# LED Snake Rope — Hardware & Web Setup Guide (ESP32-C3 & ESP8266 D1 Mini)
 
-Build the **real physical toy** from the viral Reel using an **ESP32-C3 (SuperMini or DevKitM-1)**, an **Addressable RGB LED Strip / Silicone Neon Rope (WS2812B / SK6812)**, and **3, 4, or 5 Glowing Arcade Push Buttons**!
+Build the **real physical toy** from the viral Reel using an **ESP32-C3 (SuperMini / DevKitM-1)** or **ESP8266 Wemos D1 Mini**, an **Addressable RGB LED Strip / Silicone Neon Rope (WS2812B / SK6812)**, and **3, 4, or 5 Glowing Arcade Push Buttons**!
 
 ---
 
@@ -49,22 +49,47 @@ Build the **real physical toy** from the viral Reel using an **ESP32-C3 (SuperMi
 * **USB Native Pins:** `GPIO 18 (USB D-)`, `GPIO 19 (USB D+)` — leave free if you use USB-C Serial/CDC debugging.
 * **SPI Flash Pins (`GPIO 11–17`):** Automatically blocked in the Web UI so you can never accidentally brick/crash the board!
 
+### 2B. Default ESP8266 Wemos D1 Mini Wiring (100% Boot-Safe!)
+
+```text
+                    +------------------------+
+                    |    Wemos D1 Mini       |
+  5V Power (+) ---->| 5V            D4 (GP2) |---[ 330Ω ]---> WS2812B DIN (Data In)
+  Common GND   ---->| G            D8 (GP15) |--------------> Passive Buzzer (+) [(-) to GND]
+                    | 3V3                    |
+  Blue Button  <--->| D1 (GPIO 5  - Btn 1)   |   (Other leg of all buttons -> Common GND)
+  Green Button <--->| D2 (GPIO 4  - Btn 2)   |
+  Red Button   <--->| D5 (GPIO 14 - Btn 3)   |
+  Yellow Btn*  <--->| D6 (GPIO 12 - Btn 4)   |
+  Purple Btn*  <--->| D7 (GPIO 13 - Btn 5)   |
+                    +------------------------+
+```
+
+> **ESP8266 D1 Mini Safety Note:** `D8 (GPIO 15)` has an onboard 10k pull-down resistor, so it is **output-only** (great for a piezo buzzer or LED data, automatically excluded from button dropdowns in the Web UI).
+
 ---
 
-## 3. Flashing the Firmware (Arduino IDE or PlatformIO)
+## 3. Flashing the Firmware (Pre-Built `.bin`, Arduino IDE, or PlatformIO)
 
-### Option A: Arduino IDE 2.x
-1. Install **ESP32 Board Package** (`Tools -> Board -> Boards Manager -> "esp32" by Espressif`).
+### Option A: Fast Pre-Built `.bin` (No Coding Needed!)
+Download from [`releases/`](./releases):
+* **ESP32-C3:** Flash `ESP32-C3_LEDSnakeRope_v1.1.0_FULL_0x0.bin` at address `0x0`.
+* **ESP8266 D1 Mini:** Flash `ESP8266-D1Mini_LEDSnakeRope_v1.1.0.bin` at address `0x0`.
+
+### Option B: Arduino IDE 2.x
+1. Install **ESP32** (`"esp32"` by Espressif — supports Core 2.x, 3.x & 4.x) and/or **ESP8266** (`"esp8266"` by ESP8266 Community) in Boards Manager.
 2. Install **Required Libraries** via `Sketch -> Include Library -> Manage Libraries`:
    * **`Adafruit NeoPixel`**
    * **`SmartIoT-WiFiManager`** (from Library Manager or [GitHub](https://github.com/malikit786/SmartIoT-WiFiManager))
    * **`ArduinoJson`** (required by `SmartIoT-WiFiManager`)
 3. Open [`esp32_c3_led_snake_rope.ino`](./esp32_c3_led_snake_rope/esp32_c3_led_snake_rope.ino).
-4. Select Board: **`ESP32C3 Dev Module`** (set **`USB CDC On Boot: Enabled`** for SuperMini).
+4. Board settings:
+   * **ESP32-C3:** Board = **`ESP32C3 Dev Module`**, Partition Scheme = **`Minimal SPIFFS (1.9MB APP with OTA/190KB SPIFFS)`**, **`USB CDC On Boot: Enabled`**.
+   * **ESP8266 D1 Mini:** Board = **`LOLIN(WEMOS) D1 R2 & mini`**, Flash Size = **`4MB (FS:1MB OTA:~1019KB)`**.
 5. Click **Upload**!
 
-### Option B: PlatformIO
-Open [`esp32-c3-firmware`](./) in VS Code / PlatformIO and run **`PlatformIO: Upload`** — [`platformio.ini`](./platformio.ini) automatically installs `Adafruit NeoPixel`, `SmartIoT-WiFiManager`, and `ArduinoJson` and sets ESP32-C3 flags.
+### Option C: PlatformIO
+Open this repository in VS Code / PlatformIO and select either **`esp32-c3-supermini`** or **`esp8266-d1-mini`** in [`platformio.ini`](./platformio.ini).
 
 ---
 

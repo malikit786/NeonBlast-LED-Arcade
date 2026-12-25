@@ -1,22 +1,25 @@
 /*
  * ============================================================================
- *  LED SNAKE ROPE — Real-Time Hardware Arcade Game for ESP32-C3
+ *  LED SNAKE ROPE — Real-Time Hardware Arcade Game for ESP32-C3 & ESP8266 D1 Mini
  *  With Dynamic GPIO, Color (3/4/5), & WS2812B Web Configuration
  * ============================================================================
  *
- *  Board (Arduino IDE) : "ESP32C3 Dev Module" (Enable "USB CDC On Boot" for SuperMini)
+ *  Boards (Arduino IDE):
+ *    - ESP32-C3       : "ESP32C3 Dev Module" (Partition: "Minimal SPIFFS (1.9MB APP)",
+ *                       Enable "USB CDC On Boot" for SuperMini)
+ *    - ESP8266 D1 Mini: "LOLIN(WEMOS) D1 R2 & mini" (Flash Size: "4MB (FS:1MB OTA:~1019KB)")
  *  Required Libraries  : 1) "Adafruit NeoPixel"
  *                        2) "SmartIoT-WiFiManager" (https://github.com/malikit786/SmartIoT-WiFiManager)
  *                        3) "ArduinoJson" (required by SmartIoT-WiFiManager)
- *                        (WiFi, WebServer, DNSServer, ESPmDNS, LittleFS, Preferences, Update are built-in!)
+ *                        (WiFi, WebServer, DNSServer, mDNS, LittleFS, Preferences/Update are built-in!)
  *
  *  HOW TO CONFIGURE (SmartIoT-WiFiManager + WEB PORTAL):
- *    1. Power on ESP32-C3 -> Connect phone/PC to SmartIoT Hotspot: "LEDSnake-XXXXXX"
+ *    1. Power on ESP -> Connect phone/PC to SmartIoT Hotspot: "LEDSnake-XXXXXX"
  *    2. Captive portal opens automatically -> Select Home WiFi (Primary + optional Backup / Static IP)
  *    3. Once connected, open http://ledsnake.local (or the IP shown on screen)
  *    4. Go to "Buttons/LED" tab:
  *         - Choose Number of Colors: 3, 4, or 5
- *         - Pick exact RGB color & ESP32-C3 GPIO pin for each button
+ *         - Pick exact RGB color & GPIO pin for each button
  *         - Choose WS2812B Data GPIO, Total LED Count (10..300), Brightness & Direction
  *         - Click "Save & Apply" -> applies LIVE immediately without re-flashing!
  *    5. Tip: Hold Color Button 1 for 5 seconds anytime to re-open SmartIoT WiFi Setup Portal.
@@ -24,17 +27,30 @@
  */
 
 #define DEVICE_NAME "LEDSnake"
-#define ENABLE_BLE  1   // Set 0 to disable BLE if using tiny 1.2MB APP partition; use "Minimal SPIFFS (1.9MB APP)" for WiFi+BLE!
+#if defined(ESP32)
+  #define ENABLE_BLE  1   // Set 0 to disable BLE if using tiny 1.2MB APP partition; use "Minimal SPIFFS (1.9MB APP)" for WiFi+BLE!
+#else
+  #define ENABLE_BLE  0   // ESP8266 has no Bluetooth/BLE hardware (uses WiFi + Web Portal + Android WiFi)
+#endif
 
+#include <Arduino.h>
 #include <SmartWiFiManager.h>
-#include <Preferences.h>
-#include <Update.h>
+#if defined(ESP32)
+  #include <Preferences.h>
+  #include <Update.h>
+#elif defined(ESP8266)
+  #include <LittleFS.h>
+#endif
 #include <Adafruit_NeoPixel.h>
 #if ENABLE_BLE
-  #include <BLEDevice.h>
-  #include <BLEServer.h>
-  #include <BLEUtils.h>
-  #include <BLE2902.h>
+  #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 4
+    #include <BLE.h>
+  #else
+    #include <BLEDevice.h>
+    #include <BLEServer.h>
+    #include <BLEUtils.h>
+    #include <BLE2902.h>
+  #endif
 #endif
 #include "WebPortal.h"
 
@@ -96,9 +112,15 @@ struct Shot {
 };
 
 // --------------------- Globals ---------------------
+#if defined(ESP32)
 Preferences prefs;
-WebServer   server(80);
-Adafruit_NeoPixel strip(60, 4, NEO_GRB + NEO_KHZ800);
+#endif
+SmartWebServer server(80);
+#if defined(ESP8266)
+Adafruit_NeoPixel strip(60, 2, NEO_GRB + NEO_KHZ800);  // D4 (GPIO 2) default on Wemos D1 Mini
+#else
+Adafruit_NeoPixel strip(60, 4, NEO_GRB + NEO_KHZ800);  // GPIO 4 default on ESP32-C3
+#endif
 
 DeviceConfig cfg;
 bool appServerRunning = false;
@@ -153,13 +175,18 @@ uint32_t  frameBuf[MAX_STRIP_LEDS];
 #define BLE_RX_UUID  "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
 #define BLE_TX_UUID  "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
 
-BLEServer*         pBleServer = nullptr;
-BLECharacteristic* pBleTxChar = nullptr;
 volatile bool      bleConnected = false;
 bool               bleOldConnected = false;
 String             blePendingCmd = "";
 portMUX_TYPE       bleMux = portMUX_INITIALIZER_UNLOCKED;
 uint32_t           lastBleNotifyMs = 0;
+
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 4
+BLEServer          bleServer;
+BLECharacteristic  bleTxChar;
+#else
+BLEServer*         pBleServer = nullptr;
+BLECharacteristic* pBleTxChar = nullptr;
 
 class SnakeBleServerCallbacks : public BLEServerCallbacks {
   void onConnect(BLEServer* s) override { bleConnected = true; }
@@ -178,6 +205,7 @@ class SnakeBleRxCallbacks : public BLECharacteristicCallbacks {
   }
 };
 #endif
+#endif
 
 // --------------------- Non-Blocking Buzzer Melody Engine ---------------------
 struct ToneNote { uint16_t freq; uint16_t durMs; };
@@ -189,7 +217,9 @@ int8_t   attachedBuzzerPin = -1;
 
 void detachBuzzer() {
   if (buzzerAttached && attachedBuzzerPin >= 0) {
-#if ESP_ARDUINO_VERSION_MAJOR >= 3
+#if defined(ESP8266)
+    noTone(attachedBuzzerPin);
+#elif ESP_ARDUINO_VERSION_MAJOR >= 3
     ledcWriteTone(attachedBuzzerPin, 0);
     ledcDetach(attachedBuzzerPin);
 #else
@@ -208,7 +238,10 @@ void attachBuzzerIfNeeded() {
   }
   if (buzzerAttached && attachedBuzzerPin == cfg.buzzerPin) return;
   detachBuzzer();
-#if ESP_ARDUINO_VERSION_MAJOR >= 3
+#if defined(ESP8266)
+  pinMode(cfg.buzzerPin, OUTPUT);
+  noTone(cfg.buzzerPin);
+#elif ESP_ARDUINO_VERSION_MAJOR >= 3
   ledcAttach(cfg.buzzerPin, 2000, 8);
 #else
   ledcSetup(0, 2000, 8);
@@ -220,7 +253,10 @@ void attachBuzzerIfNeeded() {
 
 void buzzerSetFreq(uint16_t freq) {
   if (!buzzerAttached || attachedBuzzerPin < 0) return;
-#if ESP_ARDUINO_VERSION_MAJOR >= 3
+#if defined(ESP8266)
+  if (freq == 0) noTone(attachedBuzzerPin);
+  else tone(attachedBuzzerPin, freq);
+#elif ESP_ARDUINO_VERSION_MAJOR >= 3
   ledcWriteTone(attachedBuzzerPin, freq);
 #else
   ledcWriteTone(0, freq);
@@ -277,10 +313,30 @@ void playGameOverSound() {
 }
 
 // --------------------- Color & Pin Helpers ---------------------
-bool isValidC3Pin(int p) {
+bool isValidPin(int p) {
+#if defined(ESP8266)
+  // Safe Wemos D1 Mini GPIOs: D3(0), D4(2), D2(4), D1(5), D6(12), D7(13), D5(14), D8(15)
+  switch (p) {
+    case 0: case 2: case 4: case 5:
+    case 12: case 13: case 14: case 15:
+      return true;
+    default:
+      return false;
+  }
+#else
+  // Safe ESP32-C3 GPIOs (GPIOs 11-17 excluded — reserved for internal SPI Flash!)
   if (p >= 0 && p <= 10) return true;
   if (p >= 18 && p <= 21) return true;
   return false;
+#endif
+}
+
+bool isValidButtonPin(int p) {
+#if defined(ESP8266)
+  // Exclude D8 (GPIO 15) for INPUT_PULLUP buttons — D1 Mini has an external 10k pull-down on D8!
+  if (p == 15) return false;
+#endif
+  return isValidPin(p);
 }
 
 uint32_t parseHexColor(const String& hexStr) {
@@ -307,17 +363,33 @@ uint32_t scaleRgb(uint32_t rgb, uint8_t scale255) {
   return ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
 }
 
-// --------------------- Default & NVS Persistent Config ---------------------
+// --------------------- Default & Persistent Config ---------------------
+#if defined(ESP8266)
+static const char* CFG_FILE_PATH  = "/ledsnake_cfg.bin";
+static const char* BEST_FILE_PATH = "/ledsnake_best.bin";
+static const uint32_t CFG_MAGIC   = 0x534E4B32UL; // "SNK2"
+#endif
+
 void setFactoryDefaults() {
   memset(&cfg, 0, sizeof(cfg));
   cfg.numColors    = 3;
   cfg.btnActiveLow = 1;   // Fixed INPUT_PULLUP (Button -> GND)
+#if defined(ESP8266)
+  // Wemos D1 Mini boot-safe defaults:
+  //   LED Data = D4 (GPIO 2), Buzzer = D8 (GPIO 15, external pull-down keeps it silent on boot!)
+  //   Buttons  = D1 (5), D2 (4), D5 (14), D6 (12), D7 (13) — zero strapping conflicts!
+  cfg.ledPin       = 2;   // D4
+  cfg.buzzerPin    = 15;  // D8
+  const int8_t defPins[5]  = {5, 4, 14, 12, 13};
+#else
   cfg.ledPin       = 4;
+  cfg.buzzerPin    = 5;
+  const int8_t defPins[5]  = {0, 1, 3, 6, 7};
+#endif
   cfg.ledCount     = 60;
   cfg.colorOrder   = 0;   // GRB (WS2812B)
   cfg.reverseStrip = 0;   // LED 0 near Console/Buttons
   cfg.brightness   = 150;
-  cfg.buzzerPin    = 5;
   cfg.endlessMode  = 0;
   cfg.startLen     = 12;
   cfg.stepMs       = 240;
@@ -326,7 +398,6 @@ void setFactoryDefaults() {
 
   const char* defNames[5] = {"Blue", "Green", "Red", "Yellow", "Purple"};
   const uint32_t defRgb[5] = {0x0066FF, 0x00E64D, 0xFF1A3C, 0xFFCC00, 0xB800FF};
-  const int8_t defPins[5]  = {0, 1, 3, 6, 7};
 
   for (int i = 0; i < MAX_COLORS; i++) {
     strncpy(cfg.colors[i].name, defNames[i], sizeof(cfg.colors[i].name) - 1);
@@ -337,34 +408,85 @@ void setFactoryDefaults() {
 
 void loadConfigFromNVS() {
   setFactoryDefaults();
+#if defined(ESP8266)
+  if (LittleFS.begin()) {
+    if (LittleFS.exists(CFG_FILE_PATH)) {
+      File f = LittleFS.open(CFG_FILE_PATH, "r");
+      if (f && f.size() == (sizeof(uint32_t) + sizeof(DeviceConfig))) {
+        uint32_t magic = 0;
+        f.read((uint8_t*)&magic, sizeof(magic));
+        if (magic == CFG_MAGIC) {
+          f.read((uint8_t*)&cfg, sizeof(DeviceConfig));
+        }
+      }
+      if (f) f.close();
+    }
+    if (LittleFS.exists(BEST_FILE_PATH)) {
+      File f = LittleFS.open(BEST_FILE_PATH, "r");
+      if (f && f.size() == sizeof(bestScore)) {
+        f.read((uint8_t*)&bestScore, sizeof(bestScore));
+      }
+      if (f) f.close();
+    }
+  }
+#else
   prefs.begin("ledsnake", true);
   if (prefs.getBytesLength("cfg") == sizeof(DeviceConfig)) {
     prefs.getBytes("cfg", &cfg, sizeof(DeviceConfig));
   }
   bestScore = prefs.getUInt("best", 0);
   prefs.end();
+#endif
 
-  // Safety clamp after NVS read
+  // Safety clamp after persistent read
   if (cfg.numColors < 3 || cfg.numColors > 5) cfg.numColors = 3;
   cfg.btnActiveLow = 1;   // Always locked to INPUT_PULLUP (Button -> GND)
-  if (!isValidC3Pin(cfg.ledPin)) cfg.ledPin = 4;
+#if defined(ESP8266)
+  if (!isValidPin(cfg.ledPin)) cfg.ledPin = 2;
+  const int8_t fallbackBtnPins[5] = {5, 4, 14, 12, 13};
+#else
+  if (!isValidPin(cfg.ledPin)) cfg.ledPin = 4;
+  const int8_t fallbackBtnPins[5] = {0, 1, 3, 6, 7};
+#endif
   if (cfg.ledCount < 10 || cfg.ledCount > MAX_STRIP_LEDS) cfg.ledCount = 60;
-  if (cfg.buzzerPin != -1 && !isValidC3Pin(cfg.buzzerPin)) cfg.buzzerPin = -1;
+  if (cfg.stepMs < 50 || cfg.stepMs > 5000) cfg.stepMs = 240;
+  if (cfg.buzzerPin != -1 && !isValidPin(cfg.buzzerPin)) cfg.buzzerPin = -1;
   for (int i = 0; i < MAX_COLORS; i++) {
-    if (!isValidC3Pin(cfg.colors[i].pin)) cfg.colors[i].pin = (i == 0 ? 0 : (i == 1 ? 1 : 3));
+    if (!isValidButtonPin(cfg.colors[i].pin)) cfg.colors[i].pin = fallbackBtnPins[i];
   }
 }
 
 void saveConfigToNVS() {
+#if defined(ESP8266)
+  if (LittleFS.begin()) {
+    File f = LittleFS.open(CFG_FILE_PATH, "w");
+    if (f) {
+      f.write((const uint8_t*)&CFG_MAGIC, sizeof(CFG_MAGIC));
+      f.write((const uint8_t*)&cfg, sizeof(DeviceConfig));
+      f.close();
+    }
+  }
+#else
   prefs.begin("ledsnake", false);
   prefs.putBytes("cfg", &cfg, sizeof(DeviceConfig));
   prefs.end();
+#endif
 }
 
 void saveBestScore() {
+#if defined(ESP8266)
+  if (LittleFS.begin()) {
+    File f = LittleFS.open(BEST_FILE_PATH, "w");
+    if (f) {
+      f.write((const uint8_t*)&bestScore, sizeof(bestScore));
+      f.close();
+    }
+  }
+#else
   prefs.begin("ledsnake", false);
   prefs.putUInt("best", bestScore);
   prefs.end();
+#endif
 }
 
 // --------------------- Apply Hardware Pins Dynamically (Zero Reboot!) ---------------------
@@ -386,7 +508,7 @@ void applyHardwareConfig() {
   // 2. Reconfigure Physical Button GPIOs (Fixed INPUT_PULLUP: Button -> GND)
   for (int i = 0; i < cfg.numColors; i++) {
     int8_t p = cfg.colors[i].pin;
-    if (isValidC3Pin(p)) {
+    if (isValidButtonPin(p)) {
       pinMode(p, INPUT_PULLUP);
     }
     btnState[i] = {false, false, 0, 0, false};
@@ -416,6 +538,12 @@ SnakeSeg makeSegment(int prevColor, int indexInSnake) {
   return s;
 }
 
+void recalcLiveStepMs() {
+  // Speed ramps faster each wave in Wave Mode
+  float speedScale = cfg.endlessMode ? 1.0f : powf(0.91f, (float)(waveNum > 0 ? waveNum - 1 : 0));
+  curStepMs = max<uint16_t>(55, (uint16_t)(cfg.stepMs * speedScale));
+}
+
 void spawnWave(uint16_t wNum) {
   waveNum = wNum;
   int targetLen = cfg.endlessMode ? max<int>(cfg.startLen, 16)
@@ -431,9 +559,7 @@ void spawnWave(uint16_t wNum) {
   headPos = cfg.ledCount - 3;
   shotCount = 0;
 
-  // Speed ramps 10% faster each wave in Wave Mode
-  float speedScale = cfg.endlessMode ? 1.0f : powf(0.91f, (float)(wNum - 1));
-  curStepMs = max<uint16_t>(55, (uint16_t)(cfg.stepMs * speedScale));
+  recalcLiveStepMs();
   lastStepMs = millis();
   gameState = STATE_PLAYING;
 }
@@ -567,7 +693,7 @@ void pollPhysicalButtons() {
   uint32_t now = millis();
   for (int i = 0; i < cfg.numColors; i++) {
     int8_t p = cfg.colors[i].pin;
-    if (!isValidC3Pin(p)) continue;
+    if (!isValidButtonPin(p)) continue;
 
     bool rawVal = digitalRead(p);
     bool isDown = (rawVal == LOW); // Fixed INPUT_PULLUP (Button -> GND)
@@ -805,6 +931,11 @@ void handleRoot() {
 
 void handleGetConfig() {
   String j = "{";
+#if defined(ESP8266)
+  j += "\"board\":\"esp8266\",";
+#else
+  j += "\"board\":\"esp32c3\",";
+#endif
   j += "\"numColors\":" + String(cfg.numColors) + ",";
   j += "\"btnActiveLow\":" + String(cfg.btnActiveLow) + ",";
   j += "\"ledPin\":" + String(cfg.ledPin) + ",";
@@ -847,15 +978,15 @@ void handlePostConfig() {
   next.buzzerPin    = extractJsonInt(body, "buzzerPin", cfg.buzzerPin);
   next.endlessMode  = extractJsonInt(body, "endlessMode", cfg.endlessMode) ? 1 : 0;
   next.startLen     = constrain(extractJsonInt(body, "startLen", cfg.startLen), 4, 60);
-  next.stepMs       = constrain(extractJsonInt(body, "stepMs", cfg.stepMs), 50, 900);
+  next.stepMs       = constrain(extractJsonInt(body, "stepMs", cfg.stepMs), 50, 5000);
   next.missPenalty  = constrain(extractJsonInt(body, "missPenalty", cfg.missPenalty), 0, 2);
   next.powerUps     = extractJsonInt(body, "powerUps", cfg.powerUps) ? 1 : 0;
 
-  if (!isValidC3Pin(next.ledPin)) {
-    server.send(400, "application/json", "{\"ok\":false,\"err\":\"Invalid ESP32-C3 LED GPIO\"}");
+  if (!isValidPin(next.ledPin)) {
+    server.send(400, "application/json", "{\"ok\":false,\"err\":\"Invalid LED GPIO for this board\"}");
     return;
   }
-  if (next.buzzerPin != -1 && (!isValidC3Pin(next.buzzerPin) || next.buzzerPin == next.ledPin)) {
+  if (next.buzzerPin != -1 && (!isValidPin(next.buzzerPin) || next.buzzerPin == next.ledPin)) {
     server.send(400, "application/json", "{\"ok\":false,\"err\":\"Buzzer GPIO conflict\"}");
     return;
   }
@@ -883,8 +1014,8 @@ void handlePostConfig() {
   // Validate zero GPIO conflicts across active buttons, LED strip, and buzzer
   for (int i = 0; i < next.numColors; i++) {
     int p = next.colors[i].pin;
-    if (!isValidC3Pin(p) || p == next.ledPin || (next.buzzerPin >= 0 && p == next.buzzerPin)) {
-      server.send(400, "application/json", "{\"ok\":false,\"err\":\"Button GPIO conflict with LED/Buzzer\"}");
+    if (!isValidButtonPin(p) || p == next.ledPin || (next.buzzerPin >= 0 && p == next.buzzerPin)) {
+      server.send(400, "application/json", "{\"ok\":false,\"err\":\"Invalid button GPIO or conflict with LED/Buzzer\"}");
       return;
     }
     for (int j = 0; j < i; j++) {
@@ -898,6 +1029,7 @@ void handlePostConfig() {
   cfg = next;
   saveConfigToNVS();
   applyHardwareConfig();
+  recalcLiveStepMs();
   // Ensure any active snake segments strictly use the user's active 0..(numColors-1) button colors
   for (int i = 0; i < snakeLen; i++) {
     if (snake[i].colorIdx >= cfg.numColors) {
@@ -1010,7 +1142,12 @@ void setupAppRoutes() {
   }, []() {
     HTTPUpload& up = server.upload();
     if (up.status == UPLOAD_FILE_START) {
+#if defined(ESP8266)
+      uint32_t maxSketchSpace = (ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000;
+      Update.begin(maxSketchSpace);
+#else
       Update.begin(UPDATE_SIZE_UNKNOWN);
+#endif
     } else if (up.status == UPLOAD_FILE_WRITE) {
       Update.write(up.buf, up.currentSize);
     } else if (up.status == UPLOAD_FILE_END) {
@@ -1106,6 +1243,51 @@ void updateWiFiService() {
 
 #if ENABLE_BLE
 void setupBLE() {
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 4
+  BTStatus st = BLE.begin("LEDSnake-BLE");
+  if (!st) {
+    Serial.printf("[BLE] Init failed: %s\n", st.toString());
+    return;
+  }
+  BLE.setMTU(256);
+
+  bleServer = BLE.createServer();
+  bleServer.onConnect([](BLEServer &s, const BLEConnInfo &conn) {
+    bleConnected = true;
+  });
+  bleServer.onDisconnect([](BLEServer &s, const BLEConnInfo &conn, uint8_t reason) {
+    bleConnected = false;
+  });
+
+  BLEService svc = bleServer.createService(BLEUUID(BLE_SVC_UUID));
+  bleTxChar = svc.createCharacteristic(
+    BLEUUID(BLE_TX_UUID),
+    BLEProperty::Notify,
+    BLEPermission::None
+  );
+
+  BLECharacteristic rxChar = svc.createCharacteristic(
+    BLEUUID(BLE_RX_UUID),
+    BLEProperty::Write | BLEProperty::WriteNR,
+    BLEPermission::WriteOpen
+  );
+  rxChar.onWrite([](BLECharacteristic &c, const BLEConnInfo &conn) {
+    String val = c.getStringValue();
+    val.trim();
+    if (val.length() > 0) {
+      portENTER_CRITICAL(&bleMux);
+      blePendingCmd = val;
+      portEXIT_CRITICAL(&bleMux);
+    }
+  });
+
+  bleServer.start();
+  BLEAdvertising adv = BLE.getAdvertising();
+  adv.addServiceUUID(BLEUUID(BLE_SVC_UUID));
+  adv.setScanResponse(true);
+  adv.start();
+  Serial.println("[BLE] Advertising as LEDSnake-BLE");
+#else
   BLEDevice::init("LEDSnake-BLE");
   BLEDevice::setMTU(256);
   pBleServer = BLEDevice::createServer();
@@ -1128,12 +1310,19 @@ void setupBLE() {
   pAdv->setMinPreferred(0x06);
   BLEDevice::startAdvertising();
   Serial.println("[BLE] Advertising as LEDSnake-BLE");
+#endif
 }
 
 void bleSendText(const String& payload) {
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 4
+  if (!bleConnected || !bleTxChar) return;
+  bleTxChar.setValue(payload);
+  bleTxChar.notify();
+#else
   if (!bleConnected || !pBleTxChar) return;
   pBleTxChar->setValue(payload.c_str());
   pBleTxChar->notify();
+#endif
 }
 
 void bleSendConfig() {
@@ -1164,7 +1353,11 @@ void updateBLEService() {
   if (!bleConnected && bleOldConnected) {
     bleOldConnected = false;
     Serial.println("[BLE] Disconnected — restarting advertising");
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 4
+    BLE.startAdvertising();
+#else
     BLEDevice::startAdvertising();
+#endif
   }
 
   String cmd = "";
@@ -1199,7 +1392,7 @@ void updateBLEService() {
       cfg.reverseStrip = extractJsonInt(body, "rv", cfg.reverseStrip) ? 1 : 0;
       cfg.endlessMode  = extractJsonInt(body, "em", cfg.endlessMode) ? 1 : 0;
       cfg.startLen     = constrain(extractJsonInt(body, "sl", cfg.startLen), 4, 60);
-      cfg.stepMs       = constrain(extractJsonInt(body, "sm", cfg.stepMs), 50, 900);
+      cfg.stepMs       = constrain(extractJsonInt(body, "sm", cfg.stepMs), 50, 5000);
       cfg.missPenalty  = constrain(extractJsonInt(body, "mp", cfg.missPenalty), 0, 2);
       cfg.powerUps     = extractJsonInt(body, "pu", cfg.powerUps) ? 1 : 0;
       int cArr = body.indexOf("\"c\":[");
@@ -1219,6 +1412,7 @@ void updateBLEService() {
       }
       saveConfigToNVS();
       applyHardwareConfig();
+      recalcLiveStepMs();
       for (int i = 0; i < snakeLen; i++) {
         if (snake[i].colorIdx >= cfg.numColors) snake[i].colorIdx %= cfg.numColors;
       }
@@ -1259,7 +1453,11 @@ void updateBLEService() {
 // --------------------- Arduino Entry Points ---------------------
 void setup() {
   Serial.begin(115200);
+#if defined(ESP8266)
+  randomSeed(ESP.random());
+#else
   randomSeed(esp_random());
+#endif
 
   loadConfigFromNVS();
   applyHardwareConfig();
@@ -1269,10 +1467,16 @@ void setup() {
 #endif
 
   Serial.println("==============================================");
+#if defined(ESP8266)
+  Serial.println(" LED Snake Rope — ESP8266 D1 Mini Ready!");
+#else
   Serial.println(" LED Snake Rope — ESP32-C3 Controller Ready!");
+#endif
   Serial.println(" WiFi Manager : SmartIoT-WiFiManager");
   Serial.println(" mDNS URL     : http://ledsnake.local");
+#if ENABLE_BLE
   Serial.println(" BLE Name     : LEDSnake-BLE");
+#endif
   Serial.println("==============================================");
 }
 
@@ -1287,9 +1491,14 @@ void loop() {
   updateBLEService();
 #endif
 
-  // Smooth ~100 FPS physical WS2812B LED strip refresh
+  // Smooth physical WS2812B LED strip refresh (~50 FPS on ESP8266 for WiFi headroom, ~100 FPS on ESP32)
+#if defined(ESP8266)
+  constexpr uint32_t RENDER_INTERVAL_MS = 20;
+#else
+  constexpr uint32_t RENDER_INTERVAL_MS = 10;
+#endif
   uint32_t now = millis();
-  if (now - lastRenderMs >= 10) {
+  if (now - lastRenderMs >= RENDER_INTERVAL_MS) {
     lastRenderMs = now;
     renderStripFrame();
   }
